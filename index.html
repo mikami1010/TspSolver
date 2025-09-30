@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>巡回セールスマン問題 (TSP) ソルバー</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            padding: 10px; 
+            background-color: #f4f4f9;
+        }
+        #main-container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 10px;
+        }
+        #controls {
+            margin-bottom: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        canvas {
+            border: 2px solid #333;
+            background-color: #fff;
+            cursor: crosshair;
+            display: block;
+            width: 90%; 
+            height: auto;
+            margin: 0 auto;
+            max-width: 800px;
+            aspect-ratio: 800 / 500;
+        }
+        button, select {
+            padding: 8px 12px;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            transition: background-color 0.2s;
+        }
+        
+        /* --- ボタンの色と幅の設定 (レイアウト崩れ防止用) --- */
+        #executeButton {
+            background-color: #007bff;
+            color: white;
+            width: 200px; 
+        }
+        #executeButton:hover {
+            background-color: #0056b3;
+        }
+        #resetButton {
+            background-color: #dc3545;
+            color: white;
+        }
+        #resetButton:hover {
+            background-color: #c82333;
+        }
+        #loadTspButton {
+            background-color: #28a745;
+            color: white;
+        }
+        #loadTspButton:hover {
+            background-color: #1e7e34;
+        }
+        /* ---------------------- */
+
+        /* ⚠️ 警告メッセージのスタイル (目立たないように薄く) ⚠️ */
+        #warningMessage {
+            background-color: #f0f0f0; /* 非常に薄いグレー */
+            color: #666; /* 暗いグレー */
+            border: 1px solid #ddd;
+            padding: 5px 10px; /* パディングを小さく */
+            margin: 10px auto;
+            border-radius: 5px;
+            max-width: 800px;
+            width: 90%;
+            text-align: center; /* 中央寄せ */
+            font-size: 0.9em; /* 文字を小さく */
+            display: block; /* 常に表示 */
+        }
+        /* ---------------------- */
+        
+        #legend {
+            margin-top: 15px;
+            font-size: 14px;
+            width: 100%;
+            max-width: 800px;
+            margin: 15px auto 0;
+            text-align: left;
+        }
+        .algo-control {
+            border: 1px solid #ccc;
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 5px;
+            background-color: #fff;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .radio-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: center;
+            font-weight: bold;
+        }
+        .cost-display {
+            font-size: 1.1em;
+        }
+        #hoverInfo {
+            position: absolute;
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 3px;
+            pointer-events: none;
+            display: none;
+            font-size: 14px;
+            z-index: 1000;
+        }
+        /* 小画面向けの調整 */
+        @media (max-width: 600px) {
+            #controls {
+                flex-direction: column;
+                gap: 5px;
+            }
+            button, select {
+                width: 100%;
+            }
+            #executeButton {
+                 width: 100%; 
+            }
+            .algo-control {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+            }
+            .radio-group {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="main-container">
+        <h1>巡回セールスマン問題 (TSP) ソルバー</h1>
+        <p>クリックして都市を作成するか、以下のベンチマークデータを選択してください。</p>
+
+        <div id="controls">
+            <select id="tspSelect">
+                <option value="">-- TSPLIBデータを選択 --</option>
+                <option value="tsp22">tsp22 (22都市)</option>
+                <option value="att48">att48 (48都市)</option>
+                <option value="pr76">pr76 (76都市)</option>
+            </select>
+            <button id="loadTspButton">都市配置を自動設定</button>
+            <button id="executeButton">実行：経路探索開始</button>
+            <button id="resetButton">リセット</button>
+        </div>
+
+        <div id="hoverInfo"></div>
+
+        <canvas id="tspCanvas"></canvas>
+        
+        <div id="warningMessage">
+            💡 都市数が多くなると、<strong>焼きなまし法 (SA) の計算に時間がかかる</strong>ようになる点にご注意ください。
+        </div>
+        <div id="legend">
+            <h2>結果 (都市数: <span id="cityCount">0</span>)</h2>
+            
+            <div class="algo-control">
+                <div class="radio-group">
+                    <input type="radio" id="showNone" name="pathSelector" value="none" checked>
+                    <label for="showNone">経路非表示</label>
+                    
+                    <input type="radio" id="showNN" name="pathSelector" value="nn">
+                    <label for="showNN" style="color: blue;">最近傍法 (NN) 🔵</label>
+                    
+                    <input type="radio" id="showSA" name="pathSelector" value="sa">
+                    <label for="showSA" style="color: red;">焼きなまし法 (SA) 🔴</label>
+                </div>
+                <div class="cost-display">
+                    選択経路の総距離: <span id="selectedCost">--</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 設定 ---
+        let CANVAS_WIDTH = 800;
+        let CANVAS_HEIGHT = 500;
+        const BASE_WIDTH = 800;
+        const BASE_HEIGHT = 500;
+        const CITY_SIZE = 10;
+        const SA_ITERATIONS = 75000; 
+        const HOVER_TOLERANCE = 5; 
+
+        // --- データ構造 ---
+        let cities = [];
+        let originalTspCities = [];
+        // NNの名称を「最近傍法」に修正
+        let paths = {
+            nn: { path: [], cost: Infinity, color: 'blue', name: '最近傍法' }, 
+            sa: { path: [], cost: Infinity, color: 'red', name: '焼きなまし法' } 
+        };
+        let selectedAlgorithm = 'none';
+        let mouseX = 0;
+        let mouseY = 0;
+
+        // --- DOM要素 ---
+        const canvas = document.getElementById('tspCanvas');
+        const ctx = canvas.getContext('2d');
+        const executeButton = document.getElementById('executeButton');
+        const resetButton = document.getElementById('resetButton');
+        const loadTspButton = document.getElementById('loadTspButton');
+        const tspSelect = document.getElementById('tspSelect');
+        const cityCountSpan = document.getElementById('cityCount');
+        const selectedCostSpan = document.getElementById('selectedCost');
+        const radioButtons = document.querySelectorAll('input[name="pathSelector"]');
+        const hoverInfo = document.getElementById('hoverInfo');
+
+
+        // --- TSPLIB データセット（EUC_2D 形式の座標） ---
+        const TSPLIB_DATA = {
+            'tsp22': [
+                [1, 565, 575], [2, 25, 185], [3, 345, 750], [4, 945, 685], [5, 845, 655], 
+                [6, 880, 660], [7, 25, 230], [8, 575, 665], [9, 770, 750], [10, 890, 880], 
+                [11, 620, 640], [12, 60, 205], [13, 175, 360], [14, 490, 700], [15, 75, 800], 
+                [16, 500, 300], [17, 490, 210], [18, 560, 480], [19, 30, 665], [20, 110, 490],
+                [21, 550, 855], [22, 110, 650]
+            ],
+            'att48': [
+                [1, 6734, 1453], [2, 2233, 10], [3, 5530, 1424], [4, 3000, 1894], [5, 8900, 3000],
+                [6, 5100, 3000], [7, 6000, 3000], [8, 7900, 3000], [9, 8400, 3000], [10, 2500, 3900],
+                [11, 7500, 4000], [12, 5700, 4300], [13, 8500, 4400], [14, 2500, 4700], [15, 5900, 4900],
+                [16, 8000, 5000], [17, 4700, 5100], [18, 5500, 5200], [19, 7500, 5600], [20, 8300, 5600],
+                [21, 6200, 5600], [22, 6000, 6500], [23, 1100, 7000], [24, 2700, 7000], [25, 6000, 7100],
+                [26, 4200, 7200], [27, 4000, 7300], [28, 500, 7500], [29, 2900, 7500], [30, 3900, 7500],
+                [31, 7300, 7500], [32, 9800, 7500], [33, 5600, 7800], [34, 4500, 7900], [35, 7500, 7900],
+                [36, 6800, 8000], [37, 7500, 8100], [38, 7800, 8100], [39, 4400, 8400], [40, 6700, 8600],
+                [41, 6200, 8600], [42, 6500, 8800], [43, 6300, 9000], [44, 7600, 9100], [45, 8500, 9100],
+                [46, 7500, 9200], [47, 8500, 9200], [48, 4376, 3480]
+            ],
+            'pr76': [
+                [1, 470, 100], [2, 490, 230], [3, 380, 460], [4, 410, 520], [5, 340, 680], 
+                [6, 560, 690], [7, 560, 580], [8, 490, 350], [9, 850, 410], [10, 710, 230],
+                [11, 830, 260], [12, 700, 40], [13, 830, 120], [14, 720, 50], [15, 650, 10], 
+                [16, 710, 120], [17, 830, 180], [18, 560, 10], [19, 790, 160], [20, 740, 220],
+                [21, 570, 170], [22, 600, 200], [23, 440, 270], [24, 720, 300], [25, 780, 350], 
+                [26, 750, 480], [27, 820, 500], [28, 730, 640], [29, 780, 720], [30, 750, 750],
+                [31, 630, 750], [32, 650, 790], [33, 560, 800], [34, 530, 850], [35, 490, 880], 
+                [36, 440, 890], [37, 360, 890], [38, 290, 880], [39, 210, 860], [40, 140, 840],
+                [41, 130, 770], [42, 170, 720], [43, 220, 680], [44, 250, 640], [45, 200, 560], 
+                [46, 170, 510], [47, 230, 460], [48, 260, 390], [49, 240, 330], [50, 190, 280],
+                [51, 140, 250], [52, 160, 200], [53, 200, 140], [54, 250, 100], [55, 300, 50], 
+                [56, 350, 10], [57, 430, 20], [58, 490, 40], [59, 560, 50], [60, 640, 70],
+                [61, 710, 80], [62, 770, 90], [63, 850, 100], [64, 910, 110], [65, 930, 130], 
+                [66, 900, 170], [67, 880, 220], [68, 920, 270], [69, 900, 320], [70, 920, 380],
+                [71, 910, 440], [72, 940, 500], [73, 900, 560], [74, 930, 620], [75, 910, 680],
+                [76, 940, 740]
+            ]
+        };
+
+        // --- ユーティリティ関数 ---
+
+        function distance(cityA, cityB) {
+            const dx = cityA.x - cityB.x;
+            const dy = cityA.y - cityB.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function calculateCost(path) {
+            if (path.length < 2) return 0;
+            let totalCost = 0;
+            for (let i = 0; i < path.length; i++) {
+                totalCost += distance(path[i], path[(i + 1) % path.length]);
+            }
+            return totalCost;
+        }
+
+        function createRandomPath() {
+            const path = [...cities];
+            for (let i = path.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [path[i], path[j]] = [path[j], path[i]];
+            }
+            return path;
+        }
+
+        function distToSegmentSquared(p, p1, p2) {
+            const l2 = distance(p1, p2) * distance(p1, p2);
+            if (l2 === 0) return distance(p, p1) * distance(p, p1);
+
+            let t = ((p.x - p1.x) * (p2.x - p1.x) + (p.y - p1.y) * (p2.y - p1.y)) / l2;
+            t = Math.max(0, Math.min(1, t));
+
+            const projection = {
+                x: p1.x + t * (p2.x - p1.x),
+                y: p1.y + t * (p2.y - p1.y)
+            };
+
+            return distance(p, projection) * distance(p, projection);
+        }
+
+        /**
+         * 現在のCanvasの表示サイズを取得し、Canvasの物理サイズを更新する
+         */
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+
+            CANVAS_WIDTH = canvas.width;
+            CANVAS_HEIGHT = canvas.height;
+            
+            if (originalTspCities.length > 0) {
+                scaleCitiesToCurrentCanvas();
+            }
+            draw();
+        }
+
+        /**
+         * オリジナルの都市座標を現在のCanvasサイズに合わせてスケーリングする
+         */
+        function scaleCitiesToCurrentCanvas() {
+            if (originalTspCities.length === 0) return;
+
+            const scaleX = CANVAS_WIDTH / BASE_WIDTH;
+            const scaleY = CANVAS_HEIGHT / BASE_HEIGHT;
+            
+            cities = originalTspCities.map(city => ({
+                x: city.x * scaleX,
+                y: city.y * scaleY
+            }));
+        }
+
+        // --- 描画関数 ---
+
+        function draw() {
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            if (selectedAlgorithm !== 'none' && paths[selectedAlgorithm].path.length > 0) {
+                const { path, color } = paths[selectedAlgorithm];
+                const hoveredSegment = getHoveredSegment();
+                drawPath(path, color, 2, hoveredSegment); 
+            }
+
+            cities.forEach((city, index) => {
+                ctx.fillStyle = 'green';
+                ctx.fillRect(city.x - CITY_SIZE / 2, city.y - CITY_SIZE / 2, CITY_SIZE, CITY_SIZE);
+                
+                ctx.fillStyle = 'black';
+                ctx.font = '10px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(index, city.x, city.y - CITY_SIZE); 
+            });
+        }
+
+        function drawPath(path, color, lineWidth, hoveredSegment) {
+            for (let i = 0; i < path.length; i++) {
+                const cityA = path[i];
+                const cityB = path[(i + 1) % path.length];
+                
+                let segmentColor = color;
+                let segmentLineWidth = lineWidth;
+                
+                if (hoveredSegment && 
+                    ((hoveredSegment.start === cityA && hoveredSegment.end === cityB) || 
+                     (hoveredSegment.start === cityB && hoveredSegment.end === cityA))) {
+                    
+                    segmentColor = 'yellow';
+                    segmentLineWidth = lineWidth + 2;
+                }
+                
+                ctx.strokeStyle = segmentColor;
+                ctx.lineWidth = segmentLineWidth;
+                ctx.beginPath();
+                ctx.moveTo(cityA.x, cityA.y);
+                ctx.lineTo(cityB.x, cityB.y);
+                ctx.stroke();
+            }
+        }
+
+        function getHoveredSegment() {
+            if (selectedAlgorithm === 'none' || paths[selectedAlgorithm].path.length < 2) {
+                return null;
+            }
+
+            const path = paths[selectedAlgorithm].path;
+            const p = { x: mouseX, y: mouseY };
+
+            for (let i = 0; i < path.length; i++) {
+                const p1 = path[i];
+                const p2 = path[(i + 1) % path.length];
+
+                const distSq = distToSegmentSquared(p, p1, p2);
+
+                if (distSq <= HOVER_TOLERANCE * HOVER_TOLERANCE) {
+                    return { start: p1, end: p2 };
+                }
+            }
+            return null;
+        }
+
+        // --- アルゴリズムの実装 ---
+        
+        function solve_nn() {
+            if (cities.length < 2) return [];
+            const path = [cities[0]];
+            const unvisited = new Set(cities.slice(1));
+
+            while (unvisited.size > 0) {
+                const currentCity = path[path.length - 1];
+                let minDistance = Infinity;
+                let nextCity = null;
+
+                for (const city of unvisited) {
+                    const dist = distance(currentCity, city);
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        nextCity = city;
+                    }
+                }
+                path.push(nextCity);
+                unvisited.delete(nextCity);
+            }
+            return path;
+        }
+
+        function solve_sa() {
+            if (cities.length < 2) return [];
+
+            let currentPath = createRandomPath();
+            let currentCost = calculateCost(currentPath);
+            let bestPath = currentPath;
+            let bestCost = currentCost;
+
+            let T = 1000;
+            const coolingRate = 0.9995;
+
+             for (let i = 0; i < SA_ITERATIONS; i++) {
+                const newPath = [...currentPath];
+                const len = newPath.length;
+                let idx1 = Math.floor(Math.random() * len);
+                let idx2 = Math.floor(Math.random() * len);
+                
+                if (idx1 === idx2) continue;
+                if (idx1 > idx2) [idx1, idx2] = [idx2, idx1];
+
+                // 2-opt 交換
+                for (let j = 0; j < (idx2 - idx1 + 1) / 2; j++) {
+                    [newPath[idx1 + j], newPath[idx2 - j]] = [newPath[idx2 - j], newPath[idx1 + j]];
+                }
+
+                const newCost = calculateCost(newPath);
+                const deltaCost = newCost - currentCost;
+
+                if (deltaCost < 0) {
+                    currentPath = newPath;
+                    currentCost = newCost;
+                } else {
+                    const acceptanceProbability = Math.exp(-deltaCost / T);
+                    if (Math.random() < acceptanceProbability) {
+                        currentPath = newPath;
+                        currentCost = newCost;
+                    }
+                }
+                
+                if (currentCost < bestCost) {
+                    bestCost = currentCost;
+                    bestPath = currentPath;
+                }
+
+                T *= coolingRate;
+                if (T < 0.01) T = 0.01;
+            }
+
+            return bestPath;
+        }
+
+        // --- TSPLIB ローダー関数 ---
+
+        function loadTspData(dataKey) {
+            const rawData = TSPLIB_DATA[dataKey];
+            if (!rawData || rawData.length === 0) return;
+
+            // 1. 座標の範囲を特定 (正規化のベース)
+            let minX = Infinity, minY = Infinity;
+            let maxX = -Infinity, maxY = -Infinity;
+
+            rawData.forEach(item => {
+                minX = Math.min(minX, item[1]);
+                minY = Math.min(minY, item[2]);
+                maxX = Math.max(maxX, item[1]);
+                maxY = Math.max(maxY, item[2]);
+            });
+
+            const rangeX = maxX - minX;
+            const rangeY = maxY - minY;
+            const maxRange = Math.max(rangeX, rangeY);
+            
+            // 2. BASEサイズ(800x500)にスケーリングされた座標を生成し、originalTspCitiesに保存
+            const baseScale = maxRange > 0 ? 
+                              Math.min(BASE_WIDTH, BASE_HEIGHT) * 0.9 / maxRange : 1;
+            const baseMargin = Math.min(BASE_WIDTH, BASE_HEIGHT) * 0.05;
+
+            originalTspCities = rawData.map(item => {
+                const normalizedX = item[1] - minX;
+                const normalizedY = item[2] - minY;
+                
+                const x = normalizedX * baseScale + baseMargin;
+                const y = normalizedY * baseScale + baseMargin;
+
+                return { x, y };
+            });
+
+            // 3. 現在のCanvasサイズに合わせてcitiesを更新し、描画
+            scaleCitiesToCurrentCanvas();
+
+            // 4. 状態をリセット
+            paths.nn.path = []; paths.nn.cost = Infinity;
+            paths.sa.path = []; paths.sa.cost = Infinity;
+            cityCountSpan.textContent = cities.length;
+            selectedCostSpan.textContent = '--';
+            document.getElementById('showNone').checked = true;
+            selectedAlgorithm = 'none';
+            hoverInfo.style.display = 'none';
+            
+            draw();
+        }
+
+
+        // --- イベントリスナー ---
+
+        // 初期ロード時とウィンドウサイズ変更時にCanvasサイズを調整
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('load', () => {
+            resizeCanvas(); // 最初のサイズ調整
+            draw();
+        });
+
+
+        // Canvasクリック処理
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            const newCity = { x: x, y: y };
+            cities.push(newCity);
+            
+            originalTspCities = []; 
+            
+            paths.nn.path = []; paths.nn.cost = Infinity;
+            paths.sa.path = []; paths.sa.cost = Infinity;
+
+            cityCountSpan.textContent = cities.length;
+            selectedCostSpan.textContent = '--';
+            
+            document.getElementById('showNone').checked = true;
+            selectedAlgorithm = 'none';
+
+            draw();
+        });
+
+        // TSPLIBデータ読み込み
+        loadTspButton.addEventListener('click', () => {
+            const selectedKey = tspSelect.value;
+            if (selectedKey) {
+                loadTspData(selectedKey);
+            } else {
+                alert('TSPLIBデータを選択してください。');
+            }
+        });
+
+        radioButtons.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                selectedAlgorithm = e.target.value;
+                if (selectedAlgorithm === 'none' || paths[selectedAlgorithm].path.length === 0) {
+                    selectedCostSpan.textContent = '--';
+                } else {
+                    selectedCostSpan.textContent = paths[selectedAlgorithm].cost.toFixed(2);
+                }
+                draw();
+            });
+        });
+
+        executeButton.addEventListener('click', () => {
+            if (cities.length < 3) {
+                alert('都市を3つ以上作成または読み込んでください。');
+                return;
+            }
+
+            executeButton.disabled = true;
+            executeButton.textContent = '計算中...';
+            selectedCostSpan.textContent = '計算中...';
+
+            // 貪欲法を実行
+            const nnPath = solve_nn();
+            paths.nn.path = nnPath;
+            paths.nn.cost = calculateCost(nnPath);
+            
+            // 焼きなまし法を実行 (非同期で実行)
+            setTimeout(() => {
+                const saPath = solve_sa();
+                paths.sa.path = saPath;
+                paths.sa.cost = calculateCost(saPath);
+                
+                // 計算後、SAの結果を自動選択して表示
+                document.getElementById('showSA').checked = true;
+                selectedAlgorithm = 'sa';
+                selectedCostSpan.textContent = paths.sa.cost.toFixed(2);
+                
+                draw(); 
+                
+                executeButton.disabled = false;
+                executeButton.textContent = '実行：経路探索開始';
+            }, 10); 
+        });
+
+        resetButton.addEventListener('click', () => {
+            cities = [];
+            originalTspCities = [];
+            paths.nn.path = []; paths.nn.cost = Infinity;
+            paths.sa.path = []; paths.sa.cost = Infinity;
+            
+            cityCountSpan.textContent = 0;
+            selectedCostSpan.textContent = '--';
+
+            document.getElementById('showNone').checked = true;
+            selectedAlgorithm = 'none';
+            hoverInfo.style.display = 'none';
+            
+            draw();
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+
+            const hoveredSegment = getHoveredSegment();
+
+            if (hoveredSegment) {
+                const dist = distance(hoveredSegment.start, hoveredSegment.end);
+                
+                hoverInfo.style.display = 'block';
+                hoverInfo.textContent = `距離: ${dist.toFixed(2)}`;
+                
+                const hoverRect = hoverInfo.getBoundingClientRect();
+                
+                let leftPos = e.clientX + 10;
+                if (leftPos + hoverRect.width > window.innerWidth) {
+                    leftPos = e.clientX - hoverRect.width - 10;
+                }
+                
+                hoverInfo.style.left = `${leftPos}px`;
+                hoverInfo.style.top = `${e.clientY + 10}px`;
+
+            } else {
+                hoverInfo.style.display = 'none';
+            }
+            
+            draw(); 
+        });
+    </script>
+
+</body>
+</html>
